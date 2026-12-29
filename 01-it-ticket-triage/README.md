@@ -1,28 +1,18 @@
 # Project 01: Autonomous Internal IT Ticket Triage & Escalation Agent
 
-## Business Problem
-Small internal IT teams spend hours manually reading, categorizing, and prioritizing incoming support tickets—creating risk that high-severity security incidents (phishing, MFA tampering, core financial portal compromises) sit behind routine hardware tickets.
+## 1. Business Problem & Impact
+Small internal IT teams spend hours manually reading, categorizing, and prioritizing incoming support tickets—creating a real risk that high-severity security incidents (phishing, MFA tampering, or core financial portal compromises) sit behind routine hardware requests. This pipeline automates initial triage and runbook drafting while enforcing a strict human-in-the-loop approval gate before any high-risk or privileged action is taken.
 
-## Solution Architecture
-Built a zero-code, governance-first AI triage pipeline in **Make.com** connected to a mock ITSM queue (**Google Sheets**):
+## 2. Architecture Diagram
 
-`Google Sheets (Watch New Rows)` → `Make AI Toolkit (Structured JSON Triage)` → `Parse JSON` *(+ Error Handler)* → `Conditional Router`
-* **Route 1 (`P1_Escalations`):** Captures any `P1` incident or request requiring elevated privileges (`needs_human_approval = true`), attaches a 3-step containment runbook, and holds the ticket in `AWAITING ADMIN APPROVAL`.
-* **Route 2 (`Standard_Queue` — Fallback):** Captures standard `P2–P4` requests with a 3-step technician troubleshooting checklist and marks them `READY FOR TECH`.
-
-## Governance, Safety & Fail-Safe Design
-* **Human-in-the-Loop Gate:** Any suspected account compromise, MFA/password reset, or core-system access request is flagged for manual admin approval rather than automated execution.
-* **Mutual-Exclusion Routing:** Uses a strict fallback filter on Route 2 so no ticket is ever duplicated across queues or silently dropped.
-* **Parse Error Handler:** If the LLM returns malformed JSON, a dedicated error handler on `Parse JSON` routes the raw ticket + raw AI response straight to `P1_Escalations` under `ERROR - MANUAL REVIEW` so zero incidents are lost.
-* **Rollback / Testing Controls:** Scenario scheduling remains off during validation; test runs execute manually with `Limit` throttles and rewindable row pointers.
-
-## Verification Results
-| Ticket ID | Input Scenario | AI Classification | Approval Gate | Routed Queue |
-| :--- | :--- | :--- | :--- | :--- |
-| `INC-1001` | Duo MFA phishing link + M365 lockout + unknown-IP FIS portal login attempt | `Security` / `P1` | `TRUE` | `P1_Escalations` (`AWAITING ADMIN APPROVAL`) |
-| `INC-1002` | Blurry second monitor on desk docking station after reboot | `Endpoint` / `P3` | `FALSE` | `Standard_Queue` (`READY FOR TECH`) |
-
-## Artifacts Included
-* `blueprint.json` — Exported Make.com scenario blueprint
-* `make-canvas.png` — Live execution run showing dual routing and dormant error handler
-* `incoming-tickets.png`, `p1-escalations.png`, `standard-queue.png` — Verified input/output queues
+```mermaid
+flowchart TD
+    A["New Ticket Added<br/>(Google Sheets: Incoming_Tickets)"] --> B["AI Triage & Classification<br/>(Make AI Toolkit - Strict JSON)"]
+    B --> C{"Valid JSON Output?"}
+    C -- "No (Parse Error)" --> E["Fail-Safe Error Handler<br/>Capture Raw Ticket + Raw AI Output"]
+    E --> F["Route to P1_Escalations<br/>Status: ERROR - MANUAL REVIEW"]
+    C -- "Yes" --> D{"P1 Incident OR<br/>Needs Human Approval?"}
+    D -- "Yes (Route 1)" --> G["Attach 3-Step Containment Runbook"]
+    G --> H["Route to P1_Escalations<br/>Status: AWAITING ADMIN APPROVAL"]
+    D -- "No (Route 2 - Fallback)" --> I["Attach 3-Step Tech Checklist"]
+    I --> J["Route to Standard_Queue<br/>Status: READY FOR TECH"]
